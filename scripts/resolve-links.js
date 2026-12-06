@@ -364,7 +364,9 @@ async function bandcampCatalog() {
         for (const m of html.matchAll(/href="(\/(?:album|track)\/[^"?#]+)"/g)) hrefs.add(m[1]);
         // a page with no releases is a challenge or a layout change, not an empty discography
         if (!hrefs.size) {
-            console.warn('  bandcamp: no releases found on /music (blocked or changed) -- skipping');
+            console.warn(
+                '  bandcamp: no releases found on /music (blocked or changed) -- skipping'
+            );
             return (bandcampCache = { ok: false, complete: false, map });
         }
         let failed = 0;
