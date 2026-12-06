@@ -331,6 +331,19 @@ async function musiclinkByIsrc(isrc) {
 
 // --- Sources 2-4: best-effort scrape adapters (fragile; guarded by --verify) -
 const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// norm() folds case and drops symbols, so `misplace` and `Misplace ★` share a key;
+// titles listed in MODE.exactTitleMatch are matched with both kept instead
+const EXACT_TITLES = new Set(MODE.exactTitleMatch || []);
+const isExactTitle = (title) => EXACT_TITLES.has(title);
+const caseKey = (s) => String(s || '').replace(/[^A-Za-z0-9]/g, '');
+const hasStar = (s) => /[★☆]/.test(String(s || ''));
+function exactCarries(candidate, title, { contains = true } = {}) {
+    if (hasStar(candidate) !== hasStar(title)) return false;
+    const want = caseKey(title);
+    const keys = [caseKey(candidate), caseKey(stripArtistPrefix(candidate))];
+    return keys.some((k) => (contains ? k.includes(want) : k === want));
+}
 const decodeHtml = (s) =>
     s
         .replace(/&quot;/g, '"')
@@ -351,6 +364,8 @@ let bandcampCache = null;
 async function bandcampCatalog() {
     if (bandcampCache) return bandcampCache;
     const map = new Map();
+    // every track per key, since `map` keeps only the last; read for exact-match titles
+    const all = new Map();
     try {
         // plain fetchT, not fetchUA: Bandcamp answers a browser-like UA from a non-browser client
         // with a 200 "Client Challenge" page, while Node's default UA gets the real one
@@ -389,7 +404,10 @@ async function bandcampCatalog() {
                         (data.trackinfo.length === 1 && data.url
                             ? new URL(data.url).pathname
                             : null);
-                    if (t.title && link) map.set(norm(t.title), BANDCAMP_ROOT + link);
+                    if (!t.title || !link) continue;
+                    map.set(norm(t.title), BANDCAMP_ROOT + link);
+                    if (!all.has(norm(t.title))) all.set(norm(t.title), []);
+                    all.get(norm(t.title)).push({ title: t.title, url: BANDCAMP_ROOT + link });
                 }
                 await sleep(300);
             } catch {
@@ -400,16 +418,18 @@ async function bandcampCatalog() {
             `  bandcamp: cataloged ${map.size} track(s) from ${hrefs.size - failed}/${hrefs.size} release(s)`
         );
         // hits from a partial catalog are still good, but a miss is only authoritative when every release loaded
-        return (bandcampCache = { ok: true, complete: failed === 0, map });
+        return (bandcampCache = { ok: true, complete: failed === 0, map, all });
     } catch (e) {
         console.warn(`  bandcamp: catalog scrape errored (${e.message}) -- skipping`);
         return (bandcampCache = { ok: false, complete: false, map });
     }
 }
 async function bandcampLookup(title) {
-    const { ok, complete, map } = await bandcampCatalog();
+    const { ok, complete, map, all } = await bandcampCatalog();
     if (!ok) return { ok: false, links: {} };
-    const url = map.get(norm(title));
+    const url = isExactTitle(title)
+        ? all.get(norm(title))?.find((t) => exactCarries(t.title, title, { contains: false }))?.url
+        : map.get(norm(title));
     if (url) return { ok: true, links: { bandcamp: url } };
     return { ok: complete, links: {} };
 }
@@ -447,6 +467,8 @@ let scCatalogCache = null;
 async function soundcloudCatalog() {
     if (scCatalogCache) return scCatalogCache;
     const map = new Map();
+    // every upload per key, since `map` keeps only the last; read for exact-match titles
+    const all = new Map();
     const cid = await soundcloudClientId();
     if (!cid) {
         console.warn('  soundcloud: no client_id -- skipping catalog');
@@ -470,17 +492,20 @@ async function soundcloudCatalog() {
             if (!j) break;
             for (const t of j.collection || []) {
                 if (!t.title || !t.permalink_url) continue;
-                map.set(norm(t.title), {
+                const rec = {
                     url: t.permalink_url,
                     title: t.title,
                     seconds: t.duration ? Math.round(t.duration / 1000) : null,
-                });
+                };
+                map.set(norm(t.title), rec);
+                if (!all.has(norm(t.title))) all.set(norm(t.title), []);
+                all.get(norm(t.title)).push(rec);
             }
             next = j.next_href ? `${j.next_href}&client_id=${cid}` : null;
             await sleep(300);
         }
         console.log(`  soundcloud: cataloged ${map.size} official track(s)`);
-        return (scCatalogCache = { ok: true, map });
+        return (scCatalogCache = { ok: true, map, all });
     } catch (e) {
         console.warn(`  soundcloud: catalog sweep errored (${e.message}) -- skipping`);
         return (scCatalogCache = { ok: false, map });
@@ -549,6 +574,7 @@ function archiveKeys(t) {
 // matches "Help Yourself to Dub" by Leroy Smart and "People Help The People".
 const MIN_SUBSTRING_TITLE = 6;
 function titleCarries(candidate, title) {
+    if (isExactTitle(title)) return exactCarries(candidate, title);
     const want = norm(title);
     if (!want) return false;
     const keys = titleKeys(candidate);
@@ -573,6 +599,7 @@ function titleCarries(candidate, title) {
 // never published, and strict never consults this path at all.
 const MIN_SEGMENT_TITLE = 6;
 function carriesPrimarySegment(candidate, title) {
+    if (isExactTitle(title)) return false;
     const want = norm(title);
     const seg = norm(primarySegment(title));
     // Nothing was actually trimmed -> titleCarries already covers this.
@@ -939,7 +966,12 @@ async function soundcloudLookup(title, artist, seconds = null) {
     // Merged with the search's own queue on the way out.
     const review = [];
     const cat = await soundcloudCatalog();
-    if (cat.ok) {
+    if (cat.ok && isExactTitle(title)) {
+        const hit = cat.all
+            .get(norm(title))
+            ?.find((t) => exactCarries(t.title, title, { contains: false }));
+        if (hit) return { ok: true, links: { soundcloud: hit.url } };
+    } else if (cat.ok) {
         const hit = cat.map.get(norm(title));
         if (hit) return { ok: true, links: { soundcloud: hit.url } };
 
@@ -1112,6 +1144,7 @@ const isTopic = (ch) => !!ch && / - Topic$/.test(ch);
 function isArtTrackFor(info, title, artist) {
     if (!info || !isTopic(info.channel)) return false;
     if (!norm(info.channel).includes(norm(artist))) return false;
+    if (isExactTitle(title)) return exactCarries(info.title, title);
     // Substring match, but only when the shorter title is >=5 chars, so a tiny
     // title like "me" doesn't match "ho-me-switcher". Short titles require an
     // exact normalized match.
@@ -1263,7 +1296,9 @@ async function youtubeScrapeVideo(title, artist) {
         walk(JSON.parse(m[1]));
         const hit = vids.find(
             (v) =>
-                norm(v.title).includes(norm(title)) &&
+                (isExactTitle(title)
+                    ? exactCarries(v.title, title)
+                    : norm(v.title).includes(norm(title))) &&
                 (norm(v.title).includes(norm(artist)) || norm(v.ch).includes(norm(artist)))
         );
         return { ok: true, id: hit?.id || null };

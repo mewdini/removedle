@@ -30,6 +30,9 @@ export const MODES = {
         // When true, tracks tagged with a non-album label (e.g. "Singles") are
         // treated as their own one-track album, keyed by title
         singlesAsOwnAlbum: false,
+        // titles whose link matches must keep capitalization and star presence, because the
+        // resolvers' normal matching folds both and these two would otherwise take each other's links
+        exactTitleMatch: ['misplace', 'Misplace ★'],
     },
     challenger: {
         ...MODE_CORE.challenger,
