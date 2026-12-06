@@ -15,9 +15,10 @@
 </script>
 
 {#if revealed}
+    <!-- z-200 sits above the guess suggestions (z-100 in SearchResults), which stay open while a modal is up -->
     <div
         transition:fly={{ y: 10, duration: 250 }}
-        class="animate-fade-in animate fixed inset-0 z-50 flex h-dvh items-center justify-center bg-black/65"
+        class="animate-fade-in animate fixed inset-0 z-200 flex h-dvh items-center justify-center bg-black/65"
     >
         <!-- flex-col + max-h-[90dvh], scrolling only the inner body below, not
              this box: the close button lives out here so it can never scroll
