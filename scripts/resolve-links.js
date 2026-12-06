@@ -1501,6 +1501,7 @@ async function fixYouTube(entry) {
     } else {
         const v = await youtubeVideo(entry.title, entry.artist);
         if (v.ok === false) ok = false;
+        if (v.id && isRejected(entry, 'youtube', ytUrl(v.id))) v.id = null;
         if (v.id) {
             set('youtube', ytUrl(v.id), `youtube=${v.id}`);
             unflag('youtube');
@@ -1561,6 +1562,8 @@ async function fixYouTube(entry) {
     } else {
         const a = await ytmArtTrack(entry.title, entry.artist);
         if (a.ok === false) ok = false;
+        // same-titled versions share an Art Track search; a human rejection must stick here too
+        if (a.id && isRejected(entry, 'youtubeMusic', ytmUrl(a.id))) a.id = null;
         if (a.id) {
             set('youtubeMusic', ytmUrl(a.id), `ytmusic=${a.id}`);
             unflag('youtubeMusic');
@@ -1767,6 +1770,7 @@ async function main() {
                             coderive = true;
                         }
                     }
+                    if (candidate && isRejected(entry, platform, candidate)) candidate = null;
                     if (candidate && candidate !== url && !(await isDead(candidate))) {
                         entry.links[platform] = candidate;
                         if (coderive) {
