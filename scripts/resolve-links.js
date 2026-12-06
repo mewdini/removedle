@@ -1168,6 +1168,61 @@ async function oembedInfo(id) {
     }
 }
 
+// Wider than VERSION_MARKERS: a fan channel's title is the only description a video has, and
+// "live", "demo" or "original version" there has meant a different recording every time
+const YT_VERSION_MARKERS = new Set([
+    ...VERSION_MARKERS,
+    'live',
+    'demo',
+    'extended',
+    'version',
+    'original',
+    'vinyl',
+    'reverb',
+    'preview',
+    'snippet',
+    'leak',
+    'unreleased',
+    'acoustic',
+]);
+function unmatchedYtMarkers(candidateTitle, ourTitle) {
+    const words = (t) => new Set(tokenList(t).filter((w) => YT_VERSION_MARKERS.has(w)));
+    const ours = words(ourTitle);
+    return [...words(candidateTitle)].filter((w) => !ours.has(w));
+}
+
+// Permissive pick from search results ({ id, ch, chId, title }).
+// Only the official channel or an allowlisted archive channel can supply the video, and never
+// one whose title claims a version marker ours doesn't; returning nothing lets fixYouTube fall
+// back to the Art Track, which is always the right recording
+function pickYoutubeVideo(items, title, artist) {
+    const official = MODE.youtubeOfficialChannel;
+    const archives = new Set(MODE.youtubeArchiveChannels || []);
+    const review = [];
+    let pick = null;
+    let pickRank = 0;
+    for (const x of items) {
+        if (!titleCarries(x.title, title)) continue;
+        const markers = unmatchedYtMarkers(x.title, title);
+        const isOfficial = official ? x.chId === official : norm(x.ch) === norm(artist);
+        const rank = isOfficial ? 2 : archives.has(x.chId) ? 1 : 0;
+        if (rank && !markers.length) {
+            if (rank > pickRank) [pick, pickRank] = [x, rank];
+            continue;
+        }
+        review.push({
+            platform: 'youtube',
+            url: ytUrl(x.id),
+            title: x.title,
+            uploader: x.ch,
+            source: markers.length
+                ? `youtube-search (unaccounted "${markers.join('", "')}")`
+                : 'youtube-search (channel not allowlisted)',
+        });
+    }
+    return { id: pick?.id || null, review };
+}
+
 // Real music VIDEO via the official YouTube Data API (works from datacenter IPs,
 // so it is cron-safe). Prefers the artist's own channel and a title match, and
 // skips "- Topic" Art Tracks (those are the youtubeMusic side). Falls back to the
@@ -1181,10 +1236,8 @@ async function youtubeVideo(title, artist) {
     // Without this the caller records a dated miss and stops asking for 30 days,
     // so one exhausted afternoon silently freezes YouTube resolution.
     let apiFailed = false;
-    // One search attempt for a given query string. `lastResort` allows the old
-    // "first non-Topic result" fallback; the retry below sets it false so a
-    // simplified query can only ever return a strict full-title match.
-    const attempt = async (queryTitle, lastResort, queryArtist = artist) => {
+    // One search attempt for a given query string
+    const attempt = async (queryTitle, queryArtist = artist) => {
         const q = encodeURIComponent(`${queryArtist} ${queryTitle}`);
         const res = await fetchT(
             `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=15&q=${q}&key=${YT_KEY}`
@@ -1201,6 +1254,7 @@ async function youtubeVideo(title, artist) {
             .map((it) => ({
                 id: it.id?.videoId,
                 ch: it.snippet?.channelTitle || '',
+                chId: it.snippet?.channelId || '',
                 title: it.snippet?.title || '',
             }))
             .filter((x) => x.id && !isTopic(x.ch));
@@ -1228,23 +1282,19 @@ async function youtubeVideo(title, artist) {
             return own.find((x) => norm(x.ch) === norm(artist))?.id || own[0]?.id || null;
         }
 
-        const best =
-            titled.find((x) => norm(x.ch) === norm(artist)) ||
-            titled.find((x) => norm(x.ch).includes(norm(artist))) ||
-            titled[0] ||
-            (lastResort ? items[0] : null);
-        return best?.id || null;
+        const picked = pickYoutubeVideo(items, title, artist);
+        review.push(...picked.review);
+        return picked.id;
     };
     try {
-        // lastResort ("just take the first result") is never allowed under strict.
-        let id = await attempt(title, !STRICT);
+        let id = await attempt(title);
         if (!id) {
             // Multi-part titles ("A / B") and parenthetical suffixes can make the
             // search itself return nothing; retry on the primary segment. The full
             // title still has to appear in the matched video's title, so the real
             // "A / B (audio)" upload matches while a bare "A" of another song does not.
             const primary = title.split(/\s*[/(]/)[0].trim();
-            if (primary && norm(primary) !== norm(title)) id = await attempt(primary, false);
+            if (primary && norm(primary) !== norm(title)) id = await attempt(primary);
         }
         // Still nothing: re-query under the artist's other names. The full title
         // must still appear in the matched video, so a wider query can only
@@ -1257,7 +1307,7 @@ async function youtubeVideo(title, artist) {
             // ones this catalog is actually likely to be credited to.
             for (const alias of (MODE.artistAliases || []).slice(0, YT_ALIAS_ATTEMPTS)) {
                 if (apiFailed) break;
-                id = await attempt(title, false, alias);
+                id = await attempt(title, alias);
                 if (id) break;
             }
         }
@@ -1285,23 +1335,19 @@ async function youtubeScrapeVideo(title, artist) {
             if (!o || typeof o !== 'object') return;
             if (o.videoRenderer?.videoId) {
                 const v = o.videoRenderer;
+                const owner = v.ownerText?.runs?.[0] || v.longBylineText?.runs?.[0];
                 vids.push({
                     id: v.videoId,
                     title: v.title?.runs?.[0]?.text || '',
-                    ch: v.ownerText?.runs?.[0]?.text || v.longBylineText?.runs?.[0]?.text || '',
+                    ch: owner?.text || '',
+                    chId: owner?.navigationEndpoint?.browseEndpoint?.browseId || '',
                 });
             }
             for (const k in o) walk(o[k]);
         };
         walk(JSON.parse(m[1]));
-        const hit = vids.find(
-            (v) =>
-                (isExactTitle(title)
-                    ? exactCarries(v.title, title)
-                    : norm(v.title).includes(norm(title))) &&
-                (norm(v.title).includes(norm(artist)) || norm(v.ch).includes(norm(artist)))
-        );
-        return { ok: true, id: hit?.id || null };
+        const picked = pickYoutubeVideo(vids, title, artist);
+        return { ok: true, id: picked.id, review: picked.id ? [] : picked.review };
     } catch {
         return { ok: false, id: null };
     }
@@ -1463,11 +1509,12 @@ async function fixYouTube(entry) {
             // AND the artist's own channel, so it is vetted enough to co-derive
             // the YT Music URL from below.
             vettedYt = v.id;
-        } else if (v.review?.length) {
-            recordReview(entry, v.review);
-        } else if (cur && !STRICT) {
-            set('youtube', ytUrl(cur), 'youtube~coderived');
-            flag('youtube');
+        } else {
+            if (v.review?.length) recordReview(entry, v.review);
+            if (cur && !STRICT) {
+                set('youtube', ytUrl(cur), 'youtube~coderived');
+                flag('youtube');
+            }
         }
     }
 
@@ -1705,6 +1752,12 @@ async function main() {
                         // real video via the Data API: official, so cron-safe
                         const v = await youtubeVideo(entry.title, entry.artist);
                         if (v.id) candidate = ytUrl(v.id);
+                        // no trusted video: the Art Track is the right recording, so point youtube at it
+                        const mid = vidId(entry.links.youtubeMusic);
+                        if (!candidate && mid && !dead.some(([p]) => p === 'youtubeMusic')) {
+                            candidate = ytUrl(mid);
+                            coderive = true;
+                        }
                     } else if (platform === 'youtubeMusic') {
                         // co-derive from the (now-healthy) youtube link, always
                         // valid; flag it so a local --fix-youtube finds the Art Track
@@ -1718,7 +1771,7 @@ async function main() {
                         entry.links[platform] = candidate;
                         if (coderive) {
                             entry.coderived = entry.coderived || {};
-                            entry.coderived.youtubeMusic = true;
+                            entry.coderived[platform] = true;
                         } else if (entry.coderived) {
                             delete entry.coderived[platform];
                         }

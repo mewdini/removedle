@@ -33,6 +33,15 @@ export const MODES = {
         // titles whose link matches must keep capitalization and star presence, because the
         // resolvers' normal matching folds both and these two would otherwise take each other's links
         exactTitleMatch: ['misplace', 'Misplace ★'],
+        // the only channels a `youtube` video is accepted from, by id since display names can be copied;
+        // with none of them carrying it, the slot falls back to the Art Track
+        youtubeOfficialChannel: 'UC64skRSYBH_Uu8LiF2XnJQQ',
+        youtubeArchiveChannels: [
+            'UCPIDIwOD8s2aQo4kTHYYF9g', // hemera
+            'UC8fDNBqjHWHA3X5gwcFQcGg', // lucida
+            'UCC_f71Ji-aW1kRYj2ONbQ8g', // 480pts
+            'UCi6LLNNA8RutnHBRwK_4Ppg', // amsmerwe
+        ],
     },
     challenger: {
         ...MODE_CORE.challenger,
