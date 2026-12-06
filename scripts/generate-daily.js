@@ -52,14 +52,14 @@ const TODAY_DATE = gameDate();
 // registry: the fallback is precisely the bug this closes, and a challenge that
 // silently goes unguessable is worse than a run that fails loudly. The workflow
 // runs `pull-data` before this, so the file is always there.
-async function loadCatalogIds() {
+async function loadCatalogIds(dateArg) {
     const raw = await fs.readFile(SONGLIST_FILE, 'utf-8');
     const songs = JSON.parse(raw);
     if (!Array.isArray(songs) || songs.length === 0) {
         throw new Error(`${SONGLIST_FILE} is empty or malformed -- run \`pnpm scan\` first`);
     }
-    // a retired song stays in the catalog so past days still resolve, but is never drawn again
-    return new Set(songs.filter((s) => !s.retired).map((s) => s.id));
+    // a retired song stays in the catalog so past days still resolve, but is never drawn on or after its retiredAt
+    return new Set(songs.filter((s) => !s.retiredAt || dateArg < s.retiredAt).map((s) => s.id));
 }
 
 function createSeededRandom(seed) {
@@ -187,7 +187,7 @@ async function generateDaily() {
         // Pool = registry entries the published catalog still lists. See
         // loadCatalogIds: the registry is a superset, and the difference is
         // retired tracks that would be unguessable if drawn.
-        const catalogIds = await loadCatalogIds();
+        const catalogIds = await loadCatalogIds(dateArg);
         const songIds = Object.keys(registry).filter((id) => catalogIds.has(id));
         const retired = Object.keys(registry).filter((id) => !catalogIds.has(id));
 

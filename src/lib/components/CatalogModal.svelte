@@ -14,6 +14,7 @@
     import {
         albumReleaseKeys,
         describeAge,
+        isListedOn,
         isNewTrack,
         matchesQuery,
         releaseYear,
@@ -102,7 +103,9 @@
         }
     }
 
-    const songs = $derived((catalog?.songList ?? []).filter((s) => !s.retired));
+    // the date being played, or today on a page without one
+    const viewedDate = $derived(page.data.date ?? today);
+    const songs = $derived((catalog?.songList ?? []).filter((s) => isListedOn(s, viewedDate)));
     const albums = $derived(catalog?.albums ?? []);
     const matches = $derived(songs.filter((s) => matchesQuery(s, query)));
     // Computed over the whole browsed catalog, not `matches`, so filtering

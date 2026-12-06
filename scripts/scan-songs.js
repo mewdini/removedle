@@ -520,8 +520,8 @@ async function scanSongs() {
                     needsReview: existingEntry?.needsReview,
                     rejectedLinks: existingEntry?.rejectedLinks,
                     linksOptional: existingEntry?.linksOptional,
-                    // hand-set, see `retired` in interfaces.ts
-                    retired: existingEntry?.retired,
+                    // hand-set, see `retiredAt` in interfaces.ts
+                    retiredAt: existingEntry?.retiredAt,
                 };
 
                 const slug = albumSlug(albumName);
@@ -569,7 +569,7 @@ async function scanSongs() {
                     releaseDate,
                     links: registry[foundId].links,
                     ...provenance.fields,
-                    retired: registry[foundId].retired,
+                    retiredAt: registry[foundId].retiredAt,
                 });
             }
         }

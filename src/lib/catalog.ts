@@ -7,6 +7,12 @@ import { calculateDays } from '$params/date';
 // changelist rather than a second copy of the catalog
 export const RECENT_WINDOW_DAYS = 14;
 
+// whether a song is offered on `date`; a retired one stays visible on every earlier day,
+// so neither the guess list nor the catalog hints at which day it answered
+export function isListedOn(song: Song, date: string): boolean {
+    return !song.retiredAt || date < song.retiredAt;
+}
+
 /**
  * Whole days between two YYYY-MM-DD dates. calculateDays is 1-based because it
  * numbers challenge days ("day #1" is the start date), so the -1 turns it back

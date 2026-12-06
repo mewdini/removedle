@@ -33,9 +33,9 @@ export interface Song {
     updatedAt?: string;
     previousTitle?: string;
     previousAlbum?: string;
-    // set by hand in the registry; stays listed so past days that used it still resolve,
-    // but is never drawn again and is hidden from the catalog browser
-    retired?: boolean;
+    // game day it was retired, set by hand in the registry; it stays in the manifest so past days still resolve,
+    // but from this date on it is never drawn and is hidden from the guess list and the catalog browser
+    retiredAt?: string;
 }
 
 export interface Guess {

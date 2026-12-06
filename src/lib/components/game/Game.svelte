@@ -22,6 +22,7 @@
     import { createSharedSnippetPlayer } from '$lib/player.svelte';
     import { getSettingsContext } from '$lib/settings.svelte';
     import { calculatePoints } from '$lib/gameUtils';
+    import { isListedOn } from '$lib/catalog';
     import { invalidate } from '$app/navigation';
     import { calculateDays, getGameDate } from '$params/date';
     import { gameStorageKey, modeParam, resolveMode, statsStorageKey } from '$lib/modes';
@@ -48,11 +49,15 @@
     // The dated route's date is pinned by the URL and must never self-refresh
     const live = $derived(!!data.live);
 
+    // the full songList still resolves answers; only the guess list drops songs retired by this date
     const searcher = $derived(
-        new Searcher(songList, {
-            keySelector: (song) => song.title,
-            threshold: 0.7,
-        })
+        new Searcher(
+            songList.filter((s) => isListedOn(s, date ?? getGameDate())),
+            {
+                keySelector: (song) => song.title,
+                threshold: 0.7,
+            }
+        )
     );
 
     let loading = $state(true);
