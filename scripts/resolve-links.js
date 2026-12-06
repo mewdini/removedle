@@ -352,20 +352,34 @@ async function bandcampCatalog() {
     if (bandcampCache) return bandcampCache;
     const map = new Map();
     try {
-        const res = await fetchUA(`${BANDCAMP_ROOT}/music`);
+        // plain fetchT, not fetchUA: Bandcamp answers a browser-like UA from a non-browser client
+        // with a 200 "Client Challenge" page, while Node's default UA gets the real one
+        const res = await fetchT(`${BANDCAMP_ROOT}/music`);
         if (!res.ok) {
             console.warn(`  bandcamp: catalog fetch failed (HTTP ${res.status}) -- skipping`);
-            return (bandcampCache = { ok: false, map });
+            return (bandcampCache = { ok: false, complete: false, map });
         }
         const html = await res.text();
         const hrefs = new Set();
         for (const m of html.matchAll(/href="(\/(?:album|track)\/[^"?#]+)"/g)) hrefs.add(m[1]);
+        // a page with no releases is a challenge or a layout change, not an empty discography
+        if (!hrefs.size) {
+            console.warn('  bandcamp: no releases found on /music (blocked or changed) -- skipping');
+            return (bandcampCache = { ok: false, complete: false, map });
+        }
+        let failed = 0;
         for (const href of hrefs) {
             try {
-                const r = await fetchUA(BANDCAMP_ROOT + href);
-                if (!r.ok) continue;
+                const r = await fetchT(BANDCAMP_ROOT + href);
+                if (!r.ok) {
+                    failed++;
+                    continue;
+                }
                 const dm = (await r.text()).match(/data-tralbum="([^"]+)"/);
-                if (!dm) continue;
+                if (!dm) {
+                    failed++;
+                    continue;
+                }
                 const data = JSON.parse(decodeHtml(dm[1]));
                 for (const t of data.trackinfo || []) {
                     const link =
@@ -377,21 +391,25 @@ async function bandcampCatalog() {
                 }
                 await sleep(300);
             } catch {
-                /* skip a release that won't parse */
+                failed++;
             }
         }
-        console.log(`  bandcamp: cataloged ${map.size} track(s)`);
-        return (bandcampCache = { ok: true, map });
+        console.log(
+            `  bandcamp: cataloged ${map.size} track(s) from ${hrefs.size - failed}/${hrefs.size} release(s)`
+        );
+        // hits from a partial catalog are still good, but a miss is only authoritative when every release loaded
+        return (bandcampCache = { ok: true, complete: failed === 0, map });
     } catch (e) {
         console.warn(`  bandcamp: catalog scrape errored (${e.message}) -- skipping`);
-        return (bandcampCache = { ok: false, map });
+        return (bandcampCache = { ok: false, complete: false, map });
     }
 }
 async function bandcampLookup(title) {
-    const { ok, map } = await bandcampCatalog();
+    const { ok, complete, map } = await bandcampCatalog();
     if (!ok) return { ok: false, links: {} };
     const url = map.get(norm(title));
-    return { ok: true, links: url ? { bandcamp: url } : {} };
+    if (url) return { ok: true, links: { bandcamp: url } };
+    return { ok: complete, links: {} };
 }
 
 // SoundCloud's api-v2 needs a client_id, which the site ships in its JS bundle.
