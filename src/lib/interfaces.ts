@@ -33,6 +33,9 @@ export interface Song {
     updatedAt?: string;
     previousTitle?: string;
     previousAlbum?: string;
+    // set by hand in the registry; stays listed so past days that used it still resolve,
+    // but is never drawn again and is hidden from the catalog browser
+    retired?: boolean;
 }
 
 export interface Guess {

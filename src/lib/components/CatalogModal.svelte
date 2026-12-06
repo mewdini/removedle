@@ -102,7 +102,7 @@
         }
     }
 
-    const songs = $derived(catalog?.songList ?? []);
+    const songs = $derived((catalog?.songList ?? []).filter((s) => !s.retired));
     const albums = $derived(catalog?.albums ?? []);
     const matches = $derived(songs.filter((s) => matchesQuery(s, query)));
     // Computed over the whole browsed catalog, not `matches`, so filtering

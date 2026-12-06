@@ -58,7 +58,8 @@ async function loadCatalogIds() {
     if (!Array.isArray(songs) || songs.length === 0) {
         throw new Error(`${SONGLIST_FILE} is empty or malformed -- run \`pnpm scan\` first`);
     }
-    return new Set(songs.map((s) => s.id));
+    // a retired song stays in the catalog so past days still resolve, but is never drawn again
+    return new Set(songs.filter((s) => !s.retired).map((s) => s.id));
 }
 
 function createSeededRandom(seed) {
@@ -192,7 +193,7 @@ async function generateDaily() {
 
         if (retired.length) {
             console.log(
-                `Excluding ${retired.length} registry entr${retired.length === 1 ? 'y' : 'ies'} not in the catalog: ` +
+                `Excluding ${retired.length} registry entr${retired.length === 1 ? 'y' : 'ies'} retired or not in the catalog: ` +
                     retired.map((id) => `"${registry[id].title}"`).join(', ')
             );
         }
